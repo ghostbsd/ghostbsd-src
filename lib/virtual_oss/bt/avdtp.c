@@ -591,7 +591,7 @@ avdtpParseSBCConfig(uint8_t * data, struct bt_config *cfg)
 	return 0;
 }
 
-/* Return 1 if the signal closes the stream, -1 on a read error, 0 otherwise. */
+/* Return 1 on CLOSE, -1 on ABORT or a read error, 0 otherwise. */
 static int
 avdtpINTReadSignal(int fd)
 {
@@ -619,10 +619,14 @@ avdtpINTReadSignal(int fd)
 
 	switch (info.signalID) {
 	case AVDTP_CLOSE:
-	case AVDTP_ABORT:
 		avdtpSendAccept(fd, info.trans, info.signalID);
-		DPRINTF("Remote ended the stream\n");
+		DPRINTF("Remote closed the stream\n");
 		return (1);
+	case AVDTP_ABORT:
+		/* A reset, not a power off, so no hold. */
+		avdtpSendAccept(fd, info.trans, info.signalID);
+		DPRINTF("Remote aborted the stream\n");
+		return (-1);
 	default:
 		avdtpSendReject(fd, info.trans, info.signalID);
 		return (0);
