@@ -133,7 +133,7 @@ int	avdtpAbort(int, uint8_t);
 
 /* Return < 0 if error, processed signal otherwise. */
 int	avdtpACPHandlePacket(struct bt_config *cfg);
-/* Return 1 if the remote end closed the stream, -1 if lost, 0 otherwise. */
+/* Return 1 if the remote end closed the stream, -1 if lost or aborted. */
 int	avdtpINTHandleSignal(struct bt_config *cfg);
 /* Free state allocated in avdtpACPHandlePacket(), if any. */
 void	avdtpACPFree(struct bt_config *cfg);
