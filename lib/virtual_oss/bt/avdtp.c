@@ -32,8 +32,10 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <sys/socket.h>
 #include <sys/uio.h>
 
+#include <poll.h>
 #include <stdio.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -587,6 +589,80 @@ avdtpParseSBCConfig(uint8_t * data, struct bt_config *cfg)
 	}
 	cfg->bitpool = data[3];
 	return 0;
+}
+
+/* Return 1 on CLOSE, -1 on ABORT or a read error, 0 otherwise. */
+static int
+avdtpINTReadSignal(int fd)
+{
+	struct avdtpGetPacketInfo info;
+	uint8_t header;
+
+	if (recv(fd, &header, 1, MSG_PEEK) != 1)
+		return (-1);
+
+	/* Waiting for the next fragments would stall the audio. */
+	if (((header & PACKETTYPE) >> PACKETTYPE_S) != singlePacket) {
+		if (read(fd, info.buffer_data, sizeof(info.buffer_data)) < 0)
+			return (-1);
+		return (0);
+	}
+
+	switch (avdtpGetPacket(fd, &info)) {
+	case COMMAND:
+		break;
+	case -1:
+		return (-1);
+	default:
+		return (0);
+	}
+
+	switch (info.signalID) {
+	case AVDTP_CLOSE:
+		avdtpSendAccept(fd, info.trans, info.signalID);
+		DPRINTF("Remote closed the stream\n");
+		return (1);
+	case AVDTP_ABORT:
+		/* A reset, not a power off, so no hold. */
+		avdtpSendAccept(fd, info.trans, info.signalID);
+		DPRINTF("Remote aborted the stream\n");
+		return (-1);
+	default:
+		avdtpSendReject(fd, info.trans, info.signalID);
+		return (0);
+	}
+}
+
+/*
+ * Answer a signal the remote end sends while we stream to it.
+ * A speaker powering off sends CLOSE.
+ */
+int
+avdtpINTHandleSignal(struct bt_config *cfg)
+{
+	struct pollfd pfd;
+	int retval;
+
+	pfd.fd = cfg->hc;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+
+	if (poll(&pfd, 1, 0) <= 0)
+		return (0);
+
+	/* A CLOSE can come together with the hangup, so it is read first. */
+	retval = 0;
+	if (pfd.revents & POLLIN)
+		retval = avdtpINTReadSignal(cfg->hc);
+	if (retval == 0 && (pfd.revents & (POLLHUP | POLLERR)))
+		retval = -1;
+	if (retval == 0)
+		return (0);
+
+	/* The stream is gone, so closing must not send ABORT and CLOSE. */
+	close(cfg->hc);
+	cfg->hc = -1;
+	return (retval);
 }
 
 int
