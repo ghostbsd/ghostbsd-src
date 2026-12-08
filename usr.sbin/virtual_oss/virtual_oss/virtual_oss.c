@@ -271,6 +271,9 @@ virtual_oss_process(void *arg __unused)
 			break;
 		if (need_delay)
 			sleep(2);
+		/* A signal during the sleep must not reopen the devices. */
+		if (voss_exit)
+			break;
 
 		voss_dsp_rx_refresh = 0;
 		voss_dsp_tx_refresh = 0;
