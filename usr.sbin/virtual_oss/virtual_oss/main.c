@@ -1735,7 +1735,10 @@ usage(void)
 	    "\t" "-o <bind HTTP server to this port, default is 80> \\\n"
 	    "\t" "-J <bind RTP server to this network interface> \\\n"
 	    "\t" "-k <bind RTP server to this port, default is 8080> \\\n"
-	    "\t" "-t vdsp.ctl \n"
+	    "\t" "-t vdsp.ctl \\\n"
+	    /* GhostBSD: begin per-device mixer */
+	    "\t" "-T <mixer device name> \n"
+	    /* GhostBSD: end */
 	    "\t" "Left channel = 0\n"
 	    "\t" "Right channel = 1\n"
 	    "\t" "Max channels = %d\n", VMAX_CHAN);
@@ -2031,7 +2034,9 @@ parse_options(int narg, char **pparg, int is_main)
 	float samples_ms;
 
 	if (is_main)
-		optstr = "N:J:k:H:o:F:G:w:e:p:a:C:c:r:b:f:g:x:i:m:M:d:l:L:s:t:h?O:P:Q:R:SBD:E:";
+		/* GhostBSD: begin per-device mixer, adds T: */
+		optstr = "N:J:k:H:o:F:G:w:e:p:a:C:c:r:b:f:g:x:i:m:M:d:l:L:s:t:T:h?O:P:Q:R:SBD:E:";
+		/* GhostBSD: end */
 	else
 		optstr = "F:G:w:e:p:a:c:b:f:m:M:d:l:L:s:O:P:R:E:";
 
@@ -2288,6 +2293,16 @@ parse_options(int narg, char **pparg, int is_main)
 
 			strlcpy(voss_ctl_device, optarg, sizeof(voss_ctl_device));
 			break;
+		/* GhostBSD: begin per-device mixer */
+		case 'T':
+			if (voss_mixer_device[0])
+				return ("-T parameter may only be used once");
+			if (strlen(optarg) >= sizeof(voss_mixer_device))
+				return ("-T parameter is too long");
+
+			strlcpy(voss_mixer_device, optarg, sizeof(voss_mixer_device));
+			break;
+		/* GhostBSD: end */
 		case 'm':
 			ptr = optarg;
 			val = 0;
@@ -2616,6 +2631,17 @@ main(int argc, char **argv)
 
 		voss_dups++;
 	}
+
+	/* GhostBSD: begin per-device mixer */
+	if (voss_mixer_device[0] != 0) {
+		pdev = cuse_dev_create(&vmixer_methods, NULL, NULL,
+		    0, 0, voss_dsp_perm, voss_mixer_device);
+		if (pdev == NULL)
+			errx(EX_USAGE, "Could not create '/dev/%s'", voss_mixer_device);
+
+		voss_dups++;
+	}
+	/* GhostBSD: end */
 
 	/* Create worker threads */
 	create_threads();

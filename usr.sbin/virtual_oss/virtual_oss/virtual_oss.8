@@ -140,6 +140,15 @@ The fifth argument gives the mute state, default is one or muted.
 The sixth argument gives the amplitude, default is zero or no gain.
 .It Fl t Ar devname
 Set control device name.
+.\" GhostBSD: begin per-device mixer
+.It Fl T Ar devname
+Create a mixer device with one
+.Va vol
+control, the volume of everything played to the playback device.
+It is meant for
+.Xr mixer 8
+and sound servers.
+.\" GhostBSD: end
 .It Fl P Ar devname
 Set playback DSP device only.
 Specifying /dev/null is magic and means no playback device.
