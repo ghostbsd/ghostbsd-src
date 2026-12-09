@@ -32,10 +32,14 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* GhostBSD: begin answer CLOSE while streaming */
 #include <sys/socket.h>
+/* GhostBSD: end */
 #include <sys/uio.h>
 
+/* GhostBSD: begin answer CLOSE while streaming */
 #include <poll.h>
+/* GhostBSD: end */
 #include <stdio.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -591,6 +595,7 @@ avdtpParseSBCConfig(uint8_t * data, struct bt_config *cfg)
 	return 0;
 }
 
+/* GhostBSD: begin answer CLOSE while streaming */
 /* Return 1 on CLOSE, -1 on ABORT or a read error, 0 otherwise. */
 static int
 avdtpINTReadSignal(int fd)
@@ -664,6 +669,7 @@ avdtpINTHandleSignal(struct bt_config *cfg)
 	cfg->hc = -1;
 	return (retval);
 }
+/* GhostBSD: end */
 
 int
 avdtpACPHandlePacket(struct bt_config *cfg)

@@ -33,7 +33,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+/* GhostBSD: begin remote close hold */
 #include <time.h>
+/* GhostBSD: end */
 #include <fcntl.h>
 #include <unistd.h>
 #include <err.h>
@@ -49,12 +51,14 @@
 
 #define	DPRINTF(...) printf("backend_bt: " __VA_ARGS__)
 
+/* GhostBSD: begin remote close hold */
 /*
  * Seconds to wait before reopening a stream the remote end closed.  A
  * speaker closes it before powering off, and reopening at once keeps the
  * dead link up until its supervision timeout.
  */
 #define	BT_REMOTE_CLOSE_HOLD	30
+/* GhostBSD: end */
 
 struct l2cap_info {
 	bdaddr_t laddr;
@@ -63,6 +67,7 @@ struct l2cap_info {
 
 static struct bt_config bt_play_cfg;
 static struct bt_config bt_rec_cfg;
+/* GhostBSD: begin remote close hold */
 static time_t bt_remote_closed_at;
 
 static time_t
@@ -73,6 +78,7 @@ bt_seconds(void)
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (ts.tv_sec);
 }
+/* GhostBSD: end */
 
 int
 bt_receive(struct bt_config *cfg, void *ptr, int len, int use_delay)
@@ -653,9 +659,11 @@ bt_play_open(struct voss_backend *pbe, const char *devname, int samplerate,
 	struct bt_config *cfg = pbe->arg;
 	int retval;
 
+	/* GhostBSD: begin remote close hold */
 	if (bt_remote_closed_at != 0 &&
 	    bt_seconds() - bt_remote_closed_at < BT_REMOTE_CLOSE_HOLD)
 		return (-1);
+	/* GhostBSD: end */
 
 	bt_init_cfg(cfg);
 
@@ -1041,6 +1049,7 @@ bt_play_transfer(struct voss_backend *pbe, void *ptr, int len)
 {
 	struct bt_config *cfg = pbe->arg;
 
+	/* GhostBSD: begin answer CLOSE while streaming */
 	switch (avdtpINTHandleSignal(cfg)) {
 	case 0:
 		break;
@@ -1050,6 +1059,7 @@ bt_play_transfer(struct voss_backend *pbe, void *ptr, int len)
 	default:
 		return (-1);
 	}
+	/* GhostBSD: end */
 
 	switch (cfg->codec) {
 	case CODEC_SBC:
