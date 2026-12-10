@@ -537,6 +537,23 @@ hdaa_presence_handler(struct hdaa_widget *w)
 	uint32_t res;
 	int connected, old, i;
 	bool active;
+	/* GhostBSD: begin X470 front headphone sense */
+	nid_t sense_nid;
+
+	sense_nid = w->nid;
+	if (hdaa_codec_id(devinfo) == HDA_CODEC_ALC1220 &&
+	    hdaa_card_id(devinfo) == 0xa0c31458 &&
+	    (w->nid == 25 || w->nid == 27)) {
+		/*
+		 * Gigabyte X470 AORUS ULTRA GAMING: the front headphone
+		 * jack (nid 27) senses on the front mic pin (nid 25).
+		 */
+		sense_nid = 25;
+		w = hdaa_widget_get(devinfo, 27);
+		if (w == NULL)
+			return;
+	}
+	/* GhostBSD: end */
 
 	if (w->enable == 0 || w->type !=
 	    HDA_PARAM_AUDIO_WIDGET_CAP_TYPE_PIN_COMPLEX)
@@ -546,7 +563,9 @@ hdaa_presence_handler(struct hdaa_widget *w)
 	    (HDA_CONFIG_DEFAULTCONF_MISC(w->wclass.pin.config) & 1) != 0)
 		return;
 
-	res = hda_command(devinfo->dev, HDA_CMD_GET_PIN_SENSE(0, w->nid));
+	/* GhostBSD: begin X470 front headphone sense, was w->nid */
+	res = hda_command(devinfo->dev, HDA_CMD_GET_PIN_SENSE(0, sense_nid));
+	/* GhostBSD: end */
 	connected = (res & HDA_CMD_GET_PIN_SENSE_PRESENCE_DETECT) != 0;
 	if (devinfo->quirks & HDAA_QUIRK_SENSEINV)
 		connected = !connected;
@@ -6999,6 +7018,30 @@ hdaa_sysctl_32bit(SYSCTL_HANDLER_ARGS)
 	return (0);
 }
 
+/* GhostBSD: begin jack state sysctl */
+static int
+hdaa_sysctl_connected(SYSCTL_HANDLER_ARGS)
+{
+	struct hdaa_audio_as *as = (struct hdaa_audio_as *)oidp->oid_arg1;
+	struct hdaa_devinfo *devinfo = as->pdevinfo->devinfo;
+	struct hdaa_widget *w;
+	int connected, i;
+
+	connected = 0;
+	hdaa_lock(devinfo);
+	for (i = 0; i < 16; i++) {
+		if (as->pins[i] <= 0)
+			continue;
+		w = hdaa_widget_get(devinfo, as->pins[i]);
+		/* 2 is a pin with no jack sense, always there. */
+		if (w != NULL && w->wclass.pin.connected != 0)
+			connected = 1;
+	}
+	hdaa_unlock(devinfo);
+	return (sysctl_handle_int(oidp, &connected, 0, req));
+}
+/* GhostBSD: end */
+
 static int
 hdaa_pcm_probe(device_t dev)
 {
@@ -7074,6 +7117,9 @@ hdaa_pcm_attach(device_t dev)
 	struct snddev_info *d;
 	char status[SND_STATUSLEN];
 	int i;
+	/* GhostBSD: begin jack state sysctl */
+	int error;
+	/* GhostBSD: end */
 
 	pdevinfo->chan_size = pcm_getbuffersize(dev,
 	    HDA_BUFSZ_MIN, HDA_BUFSZ_DEFAULT, HDA_BUFSZ_MAX);
@@ -7181,7 +7227,29 @@ hdaa_pcm_attach(device_t dev)
 	snprintf(status, SND_STATUSLEN, "on %s",
 	    device_get_nameunit(device_get_parent(dev)));
 
-	return (pcm_register(dev, status));
+	/* GhostBSD: begin jack state sysctl, was return (pcm_register()) */
+	/* pcm_register() creates the play and rec nodes. */
+	error = pcm_register(dev, status);
+	if (error != 0)
+		return (error);
+	if (pdevinfo->playas >= 0) {
+		SYSCTL_ADD_PROC(&d->play_sysctl_ctx,
+		    SYSCTL_CHILDREN(d->play_sysctl_tree), OID_AUTO,
+		    "connected", CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_MPSAFE,
+		    &devinfo->as[pdevinfo->playas], 0,
+		    hdaa_sysctl_connected, "I",
+		    "Plugged in, or has no jack sense");
+	}
+	if (pdevinfo->recas >= 0) {
+		SYSCTL_ADD_PROC(&d->rec_sysctl_ctx,
+		    SYSCTL_CHILDREN(d->rec_sysctl_tree), OID_AUTO,
+		    "connected", CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_MPSAFE,
+		    &devinfo->as[pdevinfo->recas], 0,
+		    hdaa_sysctl_connected, "I",
+		    "Plugged in, or has no jack sense");
+	}
+	return (0);
+	/* GhostBSD: end */
 }
 
 static int
