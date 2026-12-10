@@ -269,9 +269,11 @@ virtual_oss_process(void *arg __unused)
 			break;
 		if (need_delay)
 			sleep(2);
+		/* GhostBSD: begin exit check after the retry sleep */
 		/* A signal during the sleep must not reopen the devices. */
 		if (voss_exit)
 			break;
+		/* GhostBSD: end */
 
 		voss_dsp_rx_refresh = 0;
 		voss_dsp_tx_refresh = 0;
@@ -852,6 +854,10 @@ virtual_oss_process(void *arg __unused)
 			/* Recompute buffer DSP transmit size according to received number of samples */
 
 			buffer_dsp_tx_size = samples * tx_chn * (voss_dsp_bits / 8);
+
+			/* GhostBSD: begin per-device mixer */
+			vmixer_apply(buffer_temp, tx_chn, samples);
+			/* GhostBSD: end */
 
 			/* Export and transmit resulting audio */
 
