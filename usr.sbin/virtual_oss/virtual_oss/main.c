@@ -2556,6 +2556,9 @@ main(int argc, char **argv)
 	const char *ptrerr;
 	struct sigaction sa;
 	struct cuse_dev *pdev = NULL;
+	/* GhostBSD: begin per-device mixer */
+	struct cuse_dev *mixer_dev = NULL;
+	/* GhostBSD: end */
 
 	TAILQ_INIT(&virtual_profile_client_head);
 	TAILQ_INIT(&virtual_profile_loopback_head);
@@ -2634,9 +2637,9 @@ main(int argc, char **argv)
 
 	/* GhostBSD: begin per-device mixer */
 	if (voss_mixer_device[0] != 0) {
-		pdev = cuse_dev_create(&vmixer_methods, NULL, NULL,
+		mixer_dev = cuse_dev_create(&vmixer_methods, NULL, NULL,
 		    0, 0, voss_dsp_perm, voss_mixer_device);
-		if (pdev == NULL)
+		if (mixer_dev == NULL)
 			errx(EX_USAGE, "Could not create '/dev/%s'", voss_mixer_device);
 
 		voss_dups++;
@@ -2654,6 +2657,10 @@ main(int argc, char **argv)
 
 	if (voss_ctl_device[0] != 0)
 		cuse_dev_destroy(pdev);
+	/* GhostBSD: begin per-device mixer */
+	if (mixer_dev != NULL)
+		cuse_dev_destroy(mixer_dev);
+	/* GhostBSD: end */
 
 	return (0);
 }

@@ -53,6 +53,7 @@ vmixer_ioctl(struct cuse_dev *pdev __unused, int fflags __unused,
 	union {
 		int	val;
 		oss_mixerinfo mixer_info;
+		mixer_info legacy_info;
 	} data;
 	int length;
 	int error;
@@ -101,6 +102,13 @@ vmixer_ioctl(struct cuse_dev *pdev __unused, int fflags __unused,
 		data.mixer_info.card_number = -1;
 		data.mixer_info.legacy_device = -1;
 		data.mixer_info.enabled = 1;
+		break;
+	case SOUND_MIXER_INFO:
+		memset(&data.legacy_info, 0, sizeof(data.legacy_info));
+		strlcpy(data.legacy_info.name, voss_mixer_device,
+		    sizeof(data.legacy_info.name));
+		strlcpy(data.legacy_info.id, voss_mixer_device,
+		    sizeof(data.legacy_info.id));
 		break;
 	default:
 		error = CUSE_ERR_INVALID;
