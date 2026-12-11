@@ -538,7 +538,8 @@ hdaa_presence_handler(struct hdaa_widget *w)
 	uint32_t res;
 	int connected, old, i;
 	bool active;
-	/* GhostBSD: begin X470 front headphone sense */
+	/* GhostBSD: begin X470 front panel sense */
+	struct hdaa_widget *headphones;
 	nid_t sense_nid;
 
 	sense_nid = w->nid;
@@ -547,12 +548,15 @@ hdaa_presence_handler(struct hdaa_widget *w)
 	    (w->nid == 25 || w->nid == 27)) {
 		/*
 		 * Gigabyte X470 AORUS ULTRA GAMING: the front headphone
-		 * jack (nid 27) senses on the front mic pin (nid 25).
+		 * (nid 27) and mic (nid 25) jacks share one detect line,
+		 * read on nid 25. Give both pins its state.
 		 */
 		sense_nid = 25;
-		w = hdaa_widget_get(devinfo, 27);
-		if (w == NULL)
-			return;
+		if (w->nid == 25) {
+			headphones = hdaa_widget_get(devinfo, 27);
+			if (headphones != NULL)
+				hdaa_presence_handler(headphones);
+		}
 	}
 	/* GhostBSD: end */
 
@@ -564,7 +568,7 @@ hdaa_presence_handler(struct hdaa_widget *w)
 	    (HDA_CONFIG_DEFAULTCONF_MISC(w->wclass.pin.config) & 1) != 0)
 		return;
 
-	/* GhostBSD: begin X470 front headphone sense, was w->nid */
+	/* GhostBSD: begin X470 front panel sense, was w->nid */
 	res = hda_command(devinfo->dev, HDA_CMD_GET_PIN_SENSE(0, sense_nid));
 	/* GhostBSD: end */
 	connected = (res & HDA_CMD_GET_PIN_SENSE_PRESENCE_DETECT) != 0;
@@ -7087,19 +7091,25 @@ hdaa_sysctl_connected(SYSCTL_HANDLER_ARGS)
 	struct hdaa_audio_as *as = (struct hdaa_audio_as *)oidp->oid_arg1;
 	struct hdaa_devinfo *devinfo = as->pdevinfo->devinfo;
 	struct hdaa_widget *w;
-	int connected, i;
+	int connected, has_jack_sense, jack_plugged, pin_index;
 
-	connected = 0;
+	has_jack_sense = 0;
+	jack_plugged = 0;
 	hdaa_lock(devinfo);
-	for (i = 0; i < 16; i++) {
-		if (as->pins[i] <= 0)
+	for (pin_index = 0; pin_index < 16; pin_index++) {
+		if (as->pins[pin_index] <= 0)
 			continue;
-		w = hdaa_widget_get(devinfo, as->pins[i]);
-		/* 2 is a pin with no jack sense, always there. */
-		if (w != NULL && w->wclass.pin.connected != 0)
-			connected = 1;
+		w = hdaa_widget_get(devinfo, as->pins[pin_index]);
+		/* 2 is a pin with no jack sense. */
+		if (w == NULL || w->wclass.pin.connected == 2)
+			continue;
+		has_jack_sense = 1;
+		if (w->wclass.pin.connected == 1)
+			jack_plugged = 1;
 	}
 	hdaa_unlock(devinfo);
+	/* With no jack sense, the device is always there. */
+	connected = has_jack_sense ? jack_plugged : 1;
 	return (sysctl_handle_int(oidp, &connected, 0, req));
 }
 /* GhostBSD: end */
