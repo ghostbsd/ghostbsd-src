@@ -1735,9 +1735,9 @@ usage(void)
 	    "\t" "-o <bind HTTP server to this port, default is 80> \\\n"
 	    "\t" "-J <bind RTP server to this network interface> \\\n"
 	    "\t" "-k <bind RTP server to this port, default is 8080> \\\n"
+	    /* GhostBSD: begin per-device mixer, was "-t vdsp.ctl \n" */
 	    "\t" "-t vdsp.ctl \\\n"
-	    /* GhostBSD: begin per-device mixer */
-	    "\t" "-T <mixer device name> \n"
+	    "\t" "-T <mixer device name>\n"
 	    /* GhostBSD: end */
 	    "\t" "Left channel = 0\n"
 	    "\t" "Right channel = 1\n"
@@ -2297,6 +2297,8 @@ parse_options(int narg, char **pparg, int is_main)
 		case 'T':
 			if (voss_mixer_device[0])
 				return ("-T parameter may only be used once");
+			if (optarg[0] == 0)
+				return ("-T parameter is empty");
 			if (strlen(optarg) >= sizeof(voss_mixer_device))
 				return ("-T parameter is too long");
 
@@ -2638,7 +2640,7 @@ main(int argc, char **argv)
 	/* GhostBSD: begin per-device mixer */
 	if (voss_mixer_device[0] != 0) {
 		mixer_dev = cuse_dev_create(&vmixer_methods, NULL, NULL,
-		    0, 0, voss_dsp_perm, voss_mixer_device);
+		    0, 0, voss_dsp_perm, "%s", voss_mixer_device);
 		if (mixer_dev == NULL)
 			errx(EX_USAGE, "Could not create '/dev/%s'", voss_mixer_device);
 

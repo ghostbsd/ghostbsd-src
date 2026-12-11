@@ -11,6 +11,7 @@
 #include <sys/soundcard.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <cuse.h>
@@ -95,6 +96,7 @@ vmixer_ioctl(struct cuse_dev *pdev __unused, int fflags __unused,
 		data.val = vmixer_left | (vmixer_right << 8);
 		break;
 	case SNDCTL_MIXERINFO:
+		memset(&data.mixer_info, 0, sizeof(data.mixer_info));
 		strlcpy(data.mixer_info.name, voss_mixer_device,
 		    sizeof(data.mixer_info.name));
 		strlcpy(data.mixer_info.id, voss_mixer_device,
@@ -102,6 +104,9 @@ vmixer_ioctl(struct cuse_dev *pdev __unused, int fflags __unused,
 		data.mixer_info.card_number = -1;
 		data.mixer_info.legacy_device = -1;
 		data.mixer_info.enabled = 1;
+		snprintf(data.mixer_info.devnode,
+		    sizeof(data.mixer_info.devnode), "/dev/%s",
+		    voss_mixer_device);
 		break;
 	case SOUND_MIXER_INFO:
 		memset(&data.legacy_info, 0, sizeof(data.legacy_info));
