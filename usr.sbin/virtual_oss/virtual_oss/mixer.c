@@ -10,7 +10,9 @@
 #include <sys/queue.h>
 #include <sys/soundcard.h>
 
+#include <ctype.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <cuse.h>
@@ -57,6 +59,7 @@ vmixer_ioctl(struct cuse_dev *pdev __unused, int fflags __unused,
 	} data;
 	int length;
 	int error;
+	int requested_mixer;
 
 	length = IOCPARM_LEN(cmd);
 	if (length < 0 || length > (int)sizeof(data))
@@ -95,6 +98,10 @@ vmixer_ioctl(struct cuse_dev *pdev __unused, int fflags __unused,
 		data.val = vmixer_left | (vmixer_right << 8);
 		break;
 	case SNDCTL_MIXERINFO:
+		/* The caller gets back the mixer number it asked for. */
+		requested_mixer = data.mixer_info.dev;
+		memset(&data.mixer_info, 0, sizeof(data.mixer_info));
+		data.mixer_info.dev = requested_mixer;
 		strlcpy(data.mixer_info.name, voss_mixer_device,
 		    sizeof(data.mixer_info.name));
 		strlcpy(data.mixer_info.id, voss_mixer_device,
@@ -102,6 +109,9 @@ vmixer_ioctl(struct cuse_dev *pdev __unused, int fflags __unused,
 		data.mixer_info.card_number = -1;
 		data.mixer_info.legacy_device = -1;
 		data.mixer_info.enabled = 1;
+		snprintf(data.mixer_info.devnode,
+		    sizeof(data.mixer_info.devnode), "/dev/%s",
+		    voss_mixer_device);
 		break;
 	case SOUND_MIXER_INFO:
 		memset(&data.legacy_info, 0, sizeof(data.legacy_info));
@@ -128,6 +138,21 @@ const struct cuse_methods vmixer_methods = {
 };
 
 /* Scale the mixed output, interleaved left and right, by the volume. */
+/* cuse turns the same characters into '_' when it creates the device. */
+void
+vmixer_set_name(const char *name)
+{
+	char *character;
+
+	strlcpy(voss_mixer_device, name, sizeof(voss_mixer_device));
+	for (character = voss_mixer_device; *character != 0; character++) {
+		if (isalnum((unsigned char)*character) || *character == '.' ||
+		    *character == '_' || *character == '/')
+			continue;
+		*character = '_';
+	}
+}
+
 void
 vmixer_apply(int64_t *buffer, int channels, int samples)
 {
