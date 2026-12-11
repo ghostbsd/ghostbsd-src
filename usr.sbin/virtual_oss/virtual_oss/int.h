@@ -231,6 +231,13 @@ extern vmonitor_head_t virtual_monitor_output;
 
 extern const struct cuse_methods vctl_methods;
 
+/* GhostBSD: begin per-device mixer */
+extern const struct cuse_methods vmixer_methods;
+extern char voss_mixer_device[VMAX_STRING];
+extern void vmixer_apply(int64_t *, int, int);
+extern void vmixer_set_name(const char *);
+/* GhostBSD: end */
+
 extern struct virtual_compressor voss_output_compressor_param;
 extern double voss_output_compressor_gain[VMAX_CHAN];
 extern int64_t voss_output_peak[VMAX_CHAN];
