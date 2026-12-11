@@ -2302,7 +2302,7 @@ parse_options(int narg, char **pparg, int is_main)
 			if (strlen(optarg) >= sizeof(voss_mixer_device))
 				return ("-T parameter is too long");
 
-			strlcpy(voss_mixer_device, optarg, sizeof(voss_mixer_device));
+			vmixer_set_name(optarg);
 			break;
 		/* GhostBSD: end */
 		case 'm':

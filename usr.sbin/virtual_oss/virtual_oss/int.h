@@ -232,6 +232,7 @@ extern const struct cuse_methods vctl_methods;
 extern const struct cuse_methods vmixer_methods;
 extern char voss_mixer_device[VMAX_STRING];
 extern void vmixer_apply(int64_t *, int, int);
+extern void vmixer_set_name(const char *);
 /* GhostBSD: end */
 
 extern struct virtual_compressor voss_output_compressor_param;
