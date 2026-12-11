@@ -1735,7 +1735,7 @@ usage(void)
 	    "\t" "-o <bind HTTP server to this port, default is 80> \\\n"
 	    "\t" "-J <bind RTP server to this network interface> \\\n"
 	    "\t" "-k <bind RTP server to this port, default is 8080> \\\n"
-	    /* GhostBSD: begin per-device mixer, was "-t vdsp.ctl \n" */
+	    /* GhostBSD: begin per-device mixer, -t line ended the list */
 	    "\t" "-t vdsp.ctl \\\n"
 	    "\t" "-T <mixer device name>\n"
 	    /* GhostBSD: end */
