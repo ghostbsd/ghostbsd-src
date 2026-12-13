@@ -206,6 +206,13 @@ The default values are 85,3,20 .
 If the value passed is non-zero, recording is enabled.
 Else recording is disabled.
 This can be used to synchronize multiple recording streams.
+.\" GhostBSD: begin extra output delay
+.It Fl y Ar milliseconds
+Add this delay to the output delay that applications read.
+Use it for an output device that plays late, a Bluetooth speaker for
+example, so that video players keep sound and picture together.
+The range is 0 to 2000, default is 0.
+.\" GhostBSD: end
 .It Fl h
 Show usage and all available options.
 .El

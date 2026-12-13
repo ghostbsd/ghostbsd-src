@@ -53,6 +53,11 @@
 #define	AVDTP_SUSPEND			0x09
 #define	AVDTP_ABORT			0x0a
 #define	AVDTP_SECUURITY_CONTROL		0x0b
+/* GhostBSD: begin delay reporting */
+/* New in AVDTP 1.3. */
+#define	AVDTP_GET_ALL_CAPABILITIES	0x0c
+#define	AVDTP_DELAYREPORT		0x0d
+/* GhostBSD: end */
 
 /* Signal Command & Response Header Masks. */
 
@@ -109,6 +114,9 @@
 #define	headerCompression		0x5
 #define	multiplexing			0x6
 #define	mediaCodec			0x7
+/* GhostBSD: begin delay reporting */
+#define	delayReporting			0x8
+/* GhostBSD: end */
 
 /* Media Codec Capabilities */
 #define	mediaCodecSbc			0x00
@@ -130,6 +138,9 @@ int	avdtpStart(int, uint8_t);
 int	avdtpClose(int, uint8_t);
 int	avdtpSuspend(int, uint8_t);
 int	avdtpAbort(int, uint8_t);
+/* GhostBSD: begin delay reporting */
+uint16_t avdtpReportedDelay(int fd);
+/* GhostBSD: end */
 
 /* Return < 0 if error, processed signal otherwise. */
 int	avdtpACPHandlePacket(struct bt_config *cfg);

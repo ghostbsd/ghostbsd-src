@@ -243,6 +243,18 @@ extern int64_t voss_output_peak[VMAX_CHAN];
 extern int64_t voss_input_peak[VMAX_CHAN];
 extern uint32_t voss_jitter_up;
 extern uint32_t voss_jitter_down;
+/* GhostBSD: begin report queued audio */
+struct voss_backend;
+extern int voss_tx_queued;
+extern int (*voss_tx_queued_function)(struct voss_backend *);
+/* GhostBSD: end */
+/* GhostBSD: begin extra output delay */
+extern int voss_extra_output_delay_ms;
+/* GhostBSD: end */
+/* GhostBSD: begin device delay */
+extern int voss_tx_device_delay_ms;
+extern int (*voss_tx_device_delay_function)(struct voss_backend *);
+/* GhostBSD: end */
 extern uint32_t voss_max_channels;
 extern uint32_t voss_mix_channels;
 extern uint32_t voss_dsp_samples;

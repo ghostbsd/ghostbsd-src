@@ -162,6 +162,38 @@ vclient_output_delay_adjusted(vclient_t *pvc)
 	return (retval);
 }
 
+/* GhostBSD: begin report queued audio */
+/* The output backend's queue, in bytes of the client's format. */
+static uint32_t
+vclient_backend_queued(vclient_t *pvc)
+{
+	uint64_t client_frames;
+
+	if (voss_tx_queued <= 0)
+		return (0);
+
+	client_frames = ((uint64_t)voss_tx_queued *
+	    (uint64_t)pvc->sample_rate) / (uint64_t)voss_dsp_sample_rate;
+	return (client_frames * pvc->channels * vclient_sample_bytes(pvc));
+}
+/* GhostBSD: end */
+
+/* GhostBSD: begin extra output delay */
+/* A delay in milliseconds, as bytes of the client's format. */
+static uint32_t
+vclient_delay_ms_to_bytes(vclient_t *pvc, int delay_ms)
+{
+	uint64_t client_frames;
+
+	if (delay_ms <= 0)
+		return (0);
+
+	client_frames = ((uint64_t)delay_ms *
+	    (uint64_t)pvc->sample_rate) / 1000;
+	return (client_frames * pvc->channels * vclient_sample_bytes(pvc));
+}
+/* GhostBSD: end */
+
 vmonitor_t *
 vmonitor_alloc(int *pid, vmonitor_head_t *phead)
 {
@@ -1387,6 +1419,17 @@ vclient_ioctl_oss(struct cuse_dev *pdev, int fflags __unused,
 		break;
 	case SNDCTL_DSP_GETODELAY:
 		data.val = vclient_output_delay_adjusted(pvc);
+		/* GhostBSD: begin report queued audio */
+		data.val += vclient_backend_queued(pvc);
+		/* GhostBSD: end */
+		/* GhostBSD: begin extra output delay */
+		data.val += vclient_delay_ms_to_bytes(pvc,
+		    voss_extra_output_delay_ms);
+		/* GhostBSD: end */
+		/* GhostBSD: begin device delay */
+		data.val += vclient_delay_ms_to_bytes(pvc,
+		    voss_tx_device_delay_ms);
+		/* GhostBSD: end */
 		break;
 	case SNDCTL_DSP_POST:
 		break;
@@ -1633,6 +1676,22 @@ char voss_ctl_device[VMAX_STRING];
 
 uint32_t voss_jitter_up;
 uint32_t voss_jitter_down;
+/* GhostBSD: begin report queued audio */
+/* Sound frames the output backend has not played yet. */
+int voss_tx_queued;
+/* NULL when the output backend cannot report its queue. */
+int (*voss_tx_queued_function)(struct voss_backend *);
+/* GhostBSD: end */
+/* GhostBSD: begin extra output delay */
+/* Delay of the output device that virtual_oss cannot see, set by -y. */
+int voss_extra_output_delay_ms;
+/* GhostBSD: end */
+/* GhostBSD: begin device delay */
+/* Delay inside the output device, as its backend states it. */
+int voss_tx_device_delay_ms;
+/* NULL when the output backend states no device delay. */
+int (*voss_tx_device_delay_function)(struct voss_backend *);
+/* GhostBSD: end */
 
 struct voss_backend *voss_rx_backend;
 struct voss_backend *voss_tx_backend;
@@ -1660,6 +1719,22 @@ voss_load_backend(const char *prefix, const char *name, const char *dir)
 		dlclose(hdl);
 		exit(EXIT_FAILURE);
 	}
+
+	/* GhostBSD: begin report queued audio */
+	/* Optional, so a backend file without it still loads. */
+	if (strcmp(dir, "play") == 0) {
+		snprintf(bsym, sizeof(bsym), "voss_backend_%s_play_queued",
+		    name);
+		voss_tx_queued_function = dlsym(hdl, bsym);
+	}
+	/* GhostBSD: end */
+	/* GhostBSD: begin device delay */
+	if (strcmp(dir, "play") == 0) {
+		snprintf(bsym, sizeof(bsym),
+		    "voss_backend_%s_play_device_delay", name);
+		voss_tx_device_delay_function = dlsym(hdl, bsym);
+	}
+	/* GhostBSD: end */
 
 	return (backend);
 }
@@ -1732,6 +1807,9 @@ usage(void)
 	    "\t" "-F <rx_filter_samples> or <milliseconds>ms \\\n"
 	    "\t" "-G <tx_filter_samples> or <milliseconds>ms \\\n"
 	    "\t" "-E <enable_recording, 0 or 1> \\\n"
+	    /* GhostBSD: begin extra output delay */
+	    "\t" "-y <extra output delay in ms, default is 0> \\\n"
+	    /* GhostBSD: end */
 	    "\t" "-N <max HTTP connections, default is 1> \\\n"
 	    "\t" "-H <bind HTTP server to this host> \\\n"
 	    "\t" "-o <bind HTTP server to this port, default is 80> \\\n"
@@ -2034,13 +2112,19 @@ parse_options(int narg, char **pparg, int is_main)
 	struct virtual_profile profile;
 	struct rtprio rtp;
 	float samples_ms;
+	/* GhostBSD: begin extra output delay */
+	const char *delay_error;
+	/* GhostBSD: end */
 
 	if (is_main)
-		/* GhostBSD: begin per-device mixer, adds T: */
-		optstr = "N:J:k:H:o:F:G:w:e:p:a:C:c:r:b:f:g:x:i:m:M:d:l:L:s:t:T:h?O:P:Q:R:SBD:E:";
+		/* GhostBSD: begin per-device mixer adds T:, extra delay y: */
+		optstr = "N:J:k:H:o:F:G:w:e:p:a:C:c:r:b:f:g:x:i:m:M:d:l:L:s:"
+		    "t:T:h?O:P:Q:R:SBD:E:y:";
 		/* GhostBSD: end */
 	else
-		optstr = "F:G:w:e:p:a:c:b:f:m:M:d:l:L:s:O:P:R:E:";
+		/* GhostBSD: begin extra output delay, adds y: */
+		optstr = "F:G:w:e:p:a:c:b:f:m:M:d:l:L:s:O:P:R:E:y:";
+		/* GhostBSD: end */
 
 	virtual_cuse_init_profile(&profile);
 
@@ -2097,6 +2181,14 @@ parse_options(int narg, char **pparg, int is_main)
 		case 'E':
 			voss_is_recording = (atoi(optarg) != 0);
 			break;
+		/* GhostBSD: begin extra output delay */
+		case 'y':
+			val = strtonum(optarg, 0, 2000, &delay_error);
+			if (delay_error != NULL)
+				return ("-y parameter must be 0 to 2000");
+			voss_extra_output_delay_ms = val;
+			break;
+		/* GhostBSD: end */
 		case 'e':
 			idx = 0;
 			ptr = optarg;
