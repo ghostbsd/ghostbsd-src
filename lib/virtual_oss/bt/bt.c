@@ -79,6 +79,10 @@ bt_seconds(void)
 	return (ts.tv_sec);
 }
 /* GhostBSD: end */
+/* GhostBSD: begin delay reporting */
+/* The AVDTP version the last service lookup found. */
+static uint16_t bt_remote_avdtp_version;
+/* GhostBSD: end */
 
 int
 bt_receive(struct bt_config *cfg, void *ptr, int len, int use_delay)
@@ -330,6 +334,9 @@ bt_find_psm(const uint8_t *start, const uint8_t *end)
 		}
 		start += len;
 
+		/* GhostBSD: begin delay reporting */
+		bt_remote_avdtp_version = protover;
+		/* GhostBSD: end */
 		if (protover >= 0x0100 && psm > -1)
 			return (htole16(psm));
 	}
@@ -538,10 +545,18 @@ bt_open(struct voss_backend *pbe __unused, const char *devname, int samplerate,
 		DPRINTF("Could not connect to HC: %d\n", errno);
 		goto error;
 	}
+	/* GhostBSD: begin delay reporting */
+	cfg->avdtp_version = bt_remote_avdtp_version;
+	/* GhostBSD: end */
 	if (avdtpDiscoverAndConfig(cfg, isSink)) {
 		DPRINTF("DISCOVER FAILED\n");
 		goto error;
 	}
+	/* GhostBSD: begin delay reporting */
+	DPRINTF("AVDTP version 0x%04x, delay reporting %s\n",
+	    cfg->avdtp_version,
+	    cfg->delay_reporting ? "supported" : "not supported");
+	/* GhostBSD: end */
 	if (avdtpOpen(cfg->hc, cfg->sep)) {
 		DPRINTF("OPEN FAILED\n");
 		goto error;
@@ -873,6 +888,9 @@ bt_play_sbc_transfer(struct voss_backend *pbe, void *ptr, int len)
 				sbc->channels = 2;
 
 			pkt_len = sbc_encode_frame(cfg);
+			/* GhostBSD: begin report queued audio */
+			cfg->sbc_frame_bytes = pkt_len;
+			/* GhostBSD: end */
 
 	retry:
 			if (cfg->mtu_offset == 0) {
@@ -1085,6 +1103,86 @@ bt_play_delay(struct voss_backend *pbe __unused, int *pdelay)
 	/* TODO */
 	*pdelay = -1;
 }
+
+/* GhostBSD: begin report queued audio */
+/* SBC bytes in the packets that wait in the socket. */
+static uint32_t
+bt_socket_sbc_bytes(struct bt_config *cfg)
+{
+	uint32_t header_bytes = sizeof(struct sbc_header);
+	uint32_t packet_bytes;
+	uint32_t packet_count;
+	int socket_bytes;
+
+	if (cfg->fd < 0 || cfg->mtu <= header_bytes ||
+	    ioctl(cfg->fd, FIONWRITE, &socket_bytes) != 0 || socket_bytes <= 0)
+		return (0);
+
+	/* A packet is the header and as many whole frames as fit. */
+	packet_bytes = header_bytes + (cfg->mtu - header_bytes) /
+	    cfg->sbc_frame_bytes * cfg->sbc_frame_bytes;
+	packet_count = (socket_bytes + packet_bytes - 1) / packet_bytes;
+	if ((uint32_t)socket_bytes <= packet_count * header_bytes)
+		return (0);
+	return (socket_bytes - packet_count * header_bytes);
+}
+
+/*
+ * Sound frames that wait in the socket, in the packet and in the encoder.
+ * virtual_oss looks this function up by name, so an older virtual_oss
+ * still loads this backend.
+ */
+int
+voss_backend_bt_play_queued(struct voss_backend *pbe)
+{
+	struct bt_config *cfg = pbe->arg;
+	struct sbc_encode *sbc = cfg->handle.sbc_enc;
+	uint32_t queued_frames;
+	uint32_t sbc_bytes;
+
+	/* The first transfer sets channels. */
+	if (cfg->codec != CODEC_SBC || sbc == NULL || sbc->channels == 0)
+		return (0);
+
+	/* The encoder input is 16-bit samples, one per channel. */
+	queued_frames = sbc->rem_len / (2 * sbc->channels);
+
+	/* Zero until the first frame is encoded. */
+	if (cfg->sbc_frame_bytes == 0)
+		return (queued_frames);
+
+	/* The packet starts with a header, the SBC frames follow it. */
+	sbc_bytes = bt_socket_sbc_bytes(cfg);
+	if (cfg->mtu_offset > sizeof(struct sbc_header))
+		sbc_bytes += cfg->mtu_offset - sizeof(struct sbc_header);
+
+	/* One SBC frame holds framesamples sound frames. */
+	queued_frames += sbc_bytes / cfg->sbc_frame_bytes * sbc->framesamples;
+	return (queued_frames);
+}
+/* GhostBSD: end */
+
+/* GhostBSD: begin device delay */
+/* Assumed for a speaker that does not report its delay. */
+#define	BT_FALLBACK_SPEAKER_DELAY_MS	200
+/* A report above this is not believed. */
+#define	BT_MAX_REPORTED_DELAY_MS	1000
+
+/* Milliseconds from a packet reaching the speaker to its sound. */
+int
+voss_backend_bt_play_device_delay(struct voss_backend *pbe)
+{
+	struct bt_config *cfg = pbe->arg;
+	int reported_delay_ms;
+
+	/* The report is in 1/10 ms. Some speakers send 0 before a value. */
+	reported_delay_ms = (avdtpReportedDelay(cfg->hc) + 5) / 10;
+	if (reported_delay_ms == 0 ||
+	    reported_delay_ms > BT_MAX_REPORTED_DELAY_MS)
+		return (BT_FALLBACK_SPEAKER_DELAY_MS);
+	return (reported_delay_ms);
+}
+/* GhostBSD: end */
 
 struct voss_backend voss_backend_bt_rec = {
 	.open = bt_rec_open,

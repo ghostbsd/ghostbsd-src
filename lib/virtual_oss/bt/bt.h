@@ -90,6 +90,13 @@ struct bt_config {
 	uint32_t mtu_seqnumber;
 	uint32_t mtu_timestamp;
 	uint32_t mtu_offset;
+	/* GhostBSD: begin report queued audio */
+	uint32_t sbc_frame_bytes;	/* size of the last encoded frame */
+	/* GhostBSD: end */
+	/* GhostBSD: begin delay reporting */
+	uint16_t avdtp_version;		/* of the remote end, 0x0103 is 1.3 */
+	uint8_t	delay_reporting;	/* the remote end lists it */
+	/* GhostBSD: end */
 
 	/* bluetooth file handles */
 	int fd;
@@ -112,5 +119,13 @@ size_t	sbc_encode_frame(struct bt_config *);
 size_t	sbc_decode_frame(struct bt_config *, int);
 
 int	bt_receive(struct bt_config *cfg, void *ptr, int len, int use_delay);
+
+/* GhostBSD: begin report queued audio */
+struct voss_backend;
+int	voss_backend_bt_play_queued(struct voss_backend *);
+/* GhostBSD: end */
+/* GhostBSD: begin device delay */
+int	voss_backend_bt_play_device_delay(struct voss_backend *);
+/* GhostBSD: end */
 
 #endif					/* _BACKEND_BT_H_ */
