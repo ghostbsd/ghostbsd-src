@@ -109,7 +109,9 @@ audio_source_profile_create_bluetooth_profile_descriptor_list(
 {
 	static const uint16_t profile_descriptor_list[] = {
 		SDP_SERVICE_CLASS_ADVANCED_AUDIO_DISTRIBUTION,
-		0x0100
+		/* GhostBSD: begin delay reporting, was 0x0100 */
+		0x0103	/* A2DP 1.3, the first with delay reports */
+		/* GhostBSD: end */
 	};
 
 	return (common_profile_create_bluetooth_profile_descriptor_list(

@@ -144,6 +144,41 @@ avdtpSendPacket(int fd, uint8_t command, uint8_t trans, uint8_t type,
 		return (0);
 }
 
+/* GhostBSD: begin delay reporting */
+/* The last delay the remote end reported, in 1/10 ms. Zero is no report. */
+static uint16_t avdtp_reported_delay;
+/* The signal connection that report came in on. */
+static int avdtp_reported_delay_fd = -1;
+
+/* The delay reported on this signal connection, zero when there is none. */
+uint16_t
+avdtpReportedDelay(int fd)
+{
+	if (fd < 0 || fd != avdtp_reported_delay_fd)
+		return (0);
+	return (avdtp_reported_delay);
+}
+
+/* Returns 0 on success, < 0 on failure. */
+static int
+avdtpHandleDelayReport(int fd, struct avdtpGetPacketInfo *info)
+{
+	/*
+	 * The payload is the endpoint and a 16-bit delay, high byte first.
+	 * buffer_len still counts the two header bytes.
+	 */
+	if (info->buffer_len < 2 + 3)
+		return (avdtpSendReject(fd, info->trans, info->signalID));
+
+	avdtp_reported_delay = (info->buffer_data[1] << 8) |
+	    info->buffer_data[2];
+	avdtp_reported_delay_fd = fd;
+	DPRINTF("Remote reports a delay of %u.%u ms\n",
+	    avdtp_reported_delay / 10, avdtp_reported_delay % 10);
+	return (avdtpSendAccept(fd, info->trans, info->signalID));
+}
+/* GhostBSD: end */
+
 /* Returns 0 on success, < 0 on failure. */
 static int
 avdtpSendSyncCommand(int fd, struct avdtpGetPacketInfo *info,
@@ -175,7 +210,13 @@ retry:
 		retval = -EINVAL;
 		break;
 	case COMMAND:
-		retval = avdtpSendReject(fd, info->trans, info->signalID);
+		/* GhostBSD: begin delay reporting, was a reject for all */
+		if (info->signalID == AVDTP_DELAYREPORT)
+			retval = avdtpHandleDelayReport(fd, info);
+		else
+			retval = avdtpSendReject(fd, info->trans,
+			    info->signalID);
+		/* GhostBSD: end */
 		if (retval == 0)
 			goto retry;
 		break;
@@ -270,6 +311,11 @@ avdtpDiscoverAndConfig(struct bt_config *cfg, bool isSink)
 	uint8_t aacMode2 = cfg->aacMode2;
 	int retval;
 
+	/* GhostBSD: begin delay reporting */
+	/* A new connection can get the number of a closed one. */
+	if (cfg->hc == avdtp_reported_delay_fd)
+		avdtp_reported_delay_fd = -1;
+	/* GhostBSD: end */
 	retval = avdtpSendSyncCommand(cfg->hc, &info, AVDTP_DISCOVER, 0,
 	    NULL, 0, NULL, 0);
 	if (retval)
@@ -309,6 +355,19 @@ avdtpGetCapabilities(int fd, uint8_t sep, struct avdtpGetPacketInfo *info)
 	    AVDTP_GET_CAPABILITIES, 0, &address, 1,
 	    NULL, 0));
 }
+
+/* GhostBSD: begin delay reporting */
+/* Only this request lists the delay reporting capability. */
+static int
+avdtpGetAllCapabilities(int fd, uint8_t sep, struct avdtpGetPacketInfo *info)
+{
+	uint8_t address = (sep << 2);
+
+	return (avdtpSendSyncCommand(fd, info,
+	    AVDTP_GET_ALL_CAPABILITIES, 0, &address, 1,
+	    NULL, 0));
+}
+/* GhostBSD: end */
 
 /* Returns 0 on success, < 0 on failure. */
 int
@@ -399,7 +458,17 @@ avdtpAutoConfig(struct bt_config *cfg)
 	int retval;
 	int i;
 
-	retval = avdtpGetCapabilities(cfg->hc, cfg->sep, &info);
+	/* GhostBSD: begin delay reporting, was avdtpGetCapabilities() alone */
+	retval = -1;
+	cfg->delay_reporting = 0;
+	if (cfg->avdtp_version >= 0x0103) {
+		retval = avdtpGetAllCapabilities(cfg->hc, cfg->sep, &info);
+		if (retval)
+			DPRINTF("Get all capabilities refused\n");
+	}
+	if (retval)
+		retval = avdtpGetCapabilities(cfg->hc, cfg->sep, &info);
+	/* GhostBSD: end */
 	if (retval) {
 		DPRINTF("Cannot get capabilities\n");
 		return (retval);
@@ -419,6 +488,11 @@ retry:
 		switch (info.buffer_data[i]) {
 		case mediaTransport:
 			break;
+		/* GhostBSD: begin delay reporting */
+		case delayReporting:
+			cfg->delay_reporting = 1;
+			break;
+		/* GhostBSD: end */
 		case mediaCodec:
 			if (info.buffer_data[i + 1] < 2)
 				break;
@@ -506,13 +580,20 @@ retry:
 		cfg->bitpool = supBitpoolMax;
 
 	do {
-		uint8_t config[10] = { mediaTransport, 0x0, mediaCodec, 0x6,
+		/* GhostBSD: begin delay reporting, was config[10] alone */
+		uint8_t config[12] = { mediaTransport, 0x0, mediaCodec, 0x6,
 			0x0, 0x0, freqmode, blk_len_sb_alloc, supBitpoolMin,
-			supBitpoolMax
+			supBitpoolMax, delayReporting, 0x0
 		};
+		int config_length = sizeof(config);
+
+		/* The last two bytes ask the remote end for delay reports. */
+		if (!cfg->delay_reporting)
+			config_length -= 2;
 
 		if (avdtpSetConfiguration
-		    (cfg->hc, cfg->sep, config, sizeof(config)) == 0) {
+		    (cfg->hc, cfg->sep, config, config_length) == 0) {
+			/* GhostBSD: end */
 			cfg->codec = CODEC_SBC;
 			return (0);
 		}
@@ -632,6 +713,11 @@ avdtpINTReadSignal(int fd)
 		avdtpSendAccept(fd, info.trans, info.signalID);
 		DPRINTF("Remote aborted the stream\n");
 		return (-1);
+	/* GhostBSD: begin delay reporting */
+	case AVDTP_DELAYREPORT:
+		avdtpHandleDelayReport(fd, &info);
+		return (0);
+	/* GhostBSD: end */
 	default:
 		avdtpSendReject(fd, info.trans, info.signalID);
 		return (0);

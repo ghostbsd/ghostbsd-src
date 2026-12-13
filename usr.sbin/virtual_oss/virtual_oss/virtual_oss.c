@@ -243,6 +243,14 @@ virtual_oss_process(void *arg __unused)
 	int64_t *buffer_orig;
 
 	bool need_delay = false;
+	/* GhostBSD: begin report queued audio */
+	int queued_frames;
+	int (*tx_queued_function)(struct voss_backend *);
+	/* GhostBSD: end */
+	/* GhostBSD: begin device delay */
+	int device_delay_ms;
+	int (*tx_device_delay_function)(struct voss_backend *);
+	/* GhostBSD: end */
 
 	buffer_dsp_max_size = voss_dsp_samples *
 	    voss_dsp_max_channels * (voss_dsp_bits / 8);
@@ -264,6 +272,16 @@ virtual_oss_process(void *arg __unused)
 	while (1) {
 		rx_be->close(rx_be);
 		tx_be->close(tx_be);
+		/* GhostBSD: begin report queued audio */
+		atomic_lock();
+		voss_tx_queued = 0;
+		atomic_unlock();
+		/* GhostBSD: end */
+		/* GhostBSD: begin device delay */
+		atomic_lock();
+		voss_tx_device_delay_ms = 0;
+		atomic_unlock();
+		/* GhostBSD: end */
 
 		if (voss_exit)
 			break;
@@ -278,8 +296,24 @@ virtual_oss_process(void *arg __unused)
 		voss_dsp_rx_refresh = 0;
 		voss_dsp_tx_refresh = 0;
 
+		/* GhostBSD: begin report queued audio, adds the lock */
+		/*
+		 * A device change holds this lock, so the backend and its
+		 * functions are taken as one set.
+		 */
+		atomic_lock();
+		/* GhostBSD: end */
 		rx_be = voss_rx_backend;
 		tx_be = voss_tx_backend;
+		/* GhostBSD: begin report queued audio */
+		tx_queued_function = voss_tx_queued_function;
+		/* GhostBSD: end */
+		/* GhostBSD: begin device delay */
+		tx_device_delay_function = voss_tx_device_delay_function;
+		/* GhostBSD: end */
+		/* GhostBSD: begin report queued audio, adds the lock */
+		atomic_unlock();
+		/* GhostBSD: end */
 
 		switch (voss_dsp_bits) {
 		case 8:
@@ -903,6 +937,24 @@ virtual_oss_process(void *arg __unused)
 				need_delay = true;
 				break;
 			}
+
+			/* GhostBSD: begin report queued audio */
+			if (tx_queued_function != NULL) {
+				queued_frames = tx_queued_function(tx_be);
+				atomic_lock();
+				voss_tx_queued = queued_frames;
+				atomic_unlock();
+			}
+			/* GhostBSD: end */
+			/* GhostBSD: begin device delay */
+			if (tx_device_delay_function != NULL) {
+				device_delay_ms =
+				    tx_device_delay_function(tx_be);
+				atomic_lock();
+				voss_tx_device_delay_ms = device_delay_ms;
+				atomic_unlock();
+			}
+			/* GhostBSD: end */
 		}
 	}
 
