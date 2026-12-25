@@ -192,7 +192,12 @@ bt_close(struct voss_backend *pbe)
 	struct bt_config *cfg = pbe->arg;
 
 	if (cfg->hc > 0) {
-		avdtpAbort(cfg->hc, cfg->sep);
+		/* GhostBSD: begin close without ABORT */
+		/*
+		 * No avdtpAbort() first.  Some headsets take an ABORT for a
+		 * lost connection and connect again.
+		 */
+		/* GhostBSD: end */
 		avdtpClose(cfg->hc, cfg->sep);
 		close(cfg->hc);
 		cfg->hc = -1;
