@@ -29,7 +29,7 @@ osrelease_start()
 
 	startmsg -n "Updating ${osrelease_file} "	
 	_version=$(ghostbsd-version -v)
-	_version_id=${_version%%[^0-9.]*}
+	_version_id=${_version%%[.-][^0-9]*}
 	t=$(mktemp -t os-release)
 	cat > "$t" <<-__EOF__
 		NAME="GhostBSD"
